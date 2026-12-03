@@ -11,6 +11,8 @@ import hmac
 import json
 import os
 import secrets
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, asdict, field
 
@@ -165,6 +167,9 @@ def _default_kapsel_nennfuellmengen_g() -> dict:
 class AppConfig:
     schulname: str = "PTA Schule"
     einstellungen_passwort_hash: str = ""  # leer = noch kein Passwort gesetzt
+    # Arzneiform der Stichprobe (zugleich die ID auf dem Bon). Wird nur in den
+    # Einstellungen gewählt; im Hauptfenster wird sie angezeigt.
+    arzneiform: str = "Kapsel Größe 1"
     stichprobenumfang: int = 30
     nennfuellm_g: float = 0.300
     toleranz_t1_prozent: float = 10.0
@@ -228,3 +233,47 @@ def load_config() -> AppConfig:
 def save_config(config: AppConfig) -> None:
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(asdict(config), f, indent=2, ensure_ascii=False)
+
+
+# --- Speichern ohne Schreibrechte (Schüler-Konto unter Linux) -------------------
+# Im Schüler-Konto ist der Programmordner (und damit config.json) schreibgeschützt,
+# damit Schüler:innen nichts verändern können. Wer das Lehrkraft-Passwort kennt,
+# soll die Einstellungen trotzdem ändern können: Dafür ruft das Programm
+# config_schreiber.py über "sudo" auf (Regel in /etc/sudoers.d, eingerichtet von
+# schueler_einrichten.sh - sie erlaubt genau diesen einen Befehl). Das Skript
+# prüft das Passwort selbst gegen den gespeicherten Hash und schreibt erst dann.
+
+HELFER_SKRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config_schreiber.py")
+HELFER_PYTHON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "venv", "bin", "python")
+
+
+def helfer_verfuegbar() -> bool:
+    return (
+        not IS_WINDOWS
+        and shutil.which("sudo") is not None
+        and os.path.exists(HELFER_SKRIPT)
+        and os.path.exists(HELFER_PYTHON)
+    )
+
+
+def speichere_mit_helfer(config: AppConfig, passwort: str) -> tuple[bool, str]:
+    """Schreibt config.json über den Root-Helfer. Rückgabe: (Erfolg, Meldung)."""
+    if not helfer_verfuegbar():
+        return False, "Der Schreib-Helfer ist auf diesem Rechner nicht eingerichtet."
+    nutzlast = json.dumps({"passwort": passwort, "config": asdict(config)})
+    try:
+        r = subprocess.run(
+            ["sudo", "-n", HELFER_PYTHON, "-I", HELFER_SKRIPT],
+            input=nutzlast, capture_output=True, text=True, timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, str(e)
+    meldung = (r.stderr or r.stdout or "").strip()
+    if r.returncode == 0:
+        return True, ""
+    if r.returncode == 1:  # Fehler von sudo selbst (die eigenen Codes sind 2-5)
+        meldung = (
+            "Der Schreib-Helfer ist nicht freigegeben (sudo-Regel fehlt). Im Lehrkraft-Konto "
+            "'sudo bash schueler_einrichten.sh' erneut ausführen.\n\n" + meldung
+        )
+    return False, meldung

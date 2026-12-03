@@ -7,6 +7,9 @@
 #     kein Schreibzugriff auf Programm und Einstellungen, KEIN Internetzugang
 #     (Netzsperre fuer genau dieses Konto per nftables, dauerhaft nach Neustart)
 #   * Messdaten in /var/lib/fuellmengenkontrolle (Programmordner bleibt gesperrt)
+#   * Einstellungen koennen auch im Schueler-Konto geaendert werden - aber nur
+#     mit dem Lehrkraft-Passwort (sudo-Regel fuer genau EINEN Befehl,
+#     config_schreiber.py, das das Passwort selbst prueft)
 #   * Programmstart im Anwendungsmenue und automatisch beim Anmelden
 #
 # Aufruf aus dem Lehrkraft-Konto (Administrator), im Ordner des Skripts:
@@ -17,7 +20,7 @@
 #   SCHUELER_NAME   Benutzername des Schueler-Kontos (Standard: schueler)
 #   ALT_ORDNER      alter Programmordner, aus dem config.json und die
 #                   Datenbank uebernommen werden
-#   REPO_URL, INSTALL_ORDNER, DATEN_ORDNER  (fuer Tests)
+#   REPO_URL, INSTALL_ORDNER, DATEN_ORDNER, SUDOERS_DATEI  (fuer Tests)
 
 set -euo pipefail
 
@@ -25,6 +28,7 @@ REPO_URL="${REPO_URL:-https://github.com/DiegoChampagne/Fuellmengenkontrollsyste
 INSTALL="${INSTALL_ORDNER:-/opt/fuellmengenkontrolle}"
 DATEN="${DATEN_ORDNER:-/var/lib/fuellmengenkontrolle}"
 SCHUELER="${SCHUELER_NAME:-schueler}"
+SUDOERS_DATEI="${SUDOERS_DATEI:-/etc/sudoers.d/fuellmengenkontrolle}"
 ADMIN="${SUDO_USER:-}"
 ALT="${ALT_ORDNER:-}"
 
@@ -39,7 +43,7 @@ fehler() { echo "FEHLER: $*" >&2; exit 1; }
 [ "$SCHUELER" != "$ADMIN" ] || fehler "Das Schueler-Konto darf nicht das Lehrkraft-Konto sein."
 ADMIN_GRUPPE="$(id -gn "$ADMIN")"
 
-for b in git python3 nft useradd; do
+for b in git python3 nft useradd sudo visudo; do
     command -v "$b" >/dev/null 2>&1 \
         || fehler "'$b' fehlt. Unter Debian/Ubuntu:  sudo apt install git python3 python3-venv python3-pip nftables"
 done
@@ -115,6 +119,24 @@ if ! grep -rqs nullok /etc/pam.d/; then
     warnung "In /etc/pam.d wurde kein 'nullok' gefunden - die Anmeldung ohne Passwort"
     warnung "wird moeglicherweise abgelehnt (SDDM-Anmeldung testen)."
 fi
+
+# Einstellungen im Schueler-Konto aenderbar - nur mit Lehrkraft-Passwort:
+# Das Programm ruft config_schreiber.py per sudo auf. Die Regel erlaubt genau
+# diesen einen Befehl (ohne weitere Argumente); das Skript schreibt config.json
+# erst, nachdem es das Passwort gegen den gespeicherten Hash geprueft hat.
+# Es liegt im schreibgeschuetzten Programmordner, das Schueler-Konto kann es
+# also nicht veraendern.
+info "Schreib-Helfer fuer Einstellungen (sudo-Regel)"
+SUDOERS_TMP="$(mktemp)"
+printf '# Erzeugt von schueler_einrichten.sh\n%s ALL=(root) NOPASSWD: %s -I %s\n' \
+    "$SCHUELER" "$INSTALL/venv/bin/python" "$INSTALL/config_schreiber.py" > "$SUDOERS_TMP"
+if visudo -cf "$SUDOERS_TMP" >/dev/null; then
+    install -m 440 -o root -g root "$SUDOERS_TMP" "$SUDOERS_DATEI"
+    echo "Regel geschrieben: $SUDOERS_DATEI"
+else
+    warnung "sudo-Regel ungueltig - Einstellungen lassen sich im Schueler-Konto nicht aendern."
+fi
+rm -f "$SUDOERS_TMP"
 
 # --- 5. Internetsperre nur fuer das Schueler-Konto --------------------------------
 info "Netzsperre fuer '$SCHUELER'"
@@ -204,11 +226,12 @@ cat <<EOF
 Fertig. Naechste Schritte (im Lehrkraft-Konto '$ADMIN'):
 
  1. Programm starten (Anwendungsmenue: "Füllmengenkontrolle"),
-    "Einstellungen" oeffnen und EIN LEHRKRAFT-PASSWORT FESTLEGEN.
-    Danach: Testmodus AUS, Waagen-Modus 'seriell'. Gespeichert wird in
-    $INSTALL/config.json - nur dieses Konto darf dort schreiben.
-    (Ohne Passwort koennte das Schueler-Konto Einstellungen nur fluechtig
-    aendern; speichern kann es sie nicht.)
+    "Einstellungen" oeffnen und EIN LEHRKRAFT-PASSWORT FESTLEGEN (das geht
+    nur in diesem Konto). Danach: Arzneiform waehlen, Testmodus AUS,
+    Waagen-Modus 'seriell'. Gespeichert wird in $INSTALL/config.json.
+    Spaeter koennen Einstellungen auch im Konto '$SCHUELER' geaendert werden:
+    Nach Eingabe des Lehrkraft-Passworts wird gespeichert (ohne das Passwort
+    nicht).
  2. USB-Geraete einrichten (feste Namen /dev/waage, /dev/bondrucker):
     sudo $INSTALL/usb_regeln_einrichten.sh
  3. Beim Anmelden im Anmeldebildschirm das Konto '$SCHUELER' waehlen und

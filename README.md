@@ -93,6 +93,12 @@ und legt das Konto `schueler` an:
 - Anmeldung **ohne Passwort** (Konto wählen, Eingabetaste),
 - **keine Administratorrechte**, kein Schreibzugriff auf Programm und
   Einstellungen (`config.json` darf nur das Lehrkraft-Konto ändern),
+- Einstellungen lassen sich trotzdem auch im Schüler-Konto ändern – **aber nur
+  nach Eingabe des Lehrkraft-Passworts**: Eine `sudo`-Regel in
+  `/etc/sudoers.d/fuellmengenkontrolle` erlaubt dem Konto genau einen Befehl
+  (`config_schreiber.py`). Dieses Skript prüft das Passwort selbst gegen den
+  gespeicherten Hash und schreibt `config.json` erst danach. Ein Passwort
+  muss vorher im Lehrkraft-Konto festgelegt worden sein,
 - **kein Netzzugang** nur für dieses Konto (nftables-Regel, bleibt nach einem
   Neustart bestehen; andere Konten sind nicht betroffen),
 - Messdaten landen in `/var/lib/fuellmengenkontrolle` (über die Umgebungs-
@@ -127,9 +133,11 @@ mit der Gerätedatei `/dev/bondrucker` ein.
    Passwort festgelegt (gespeichert wird nur ein Hash in `config.json`).
 2. Waagen-Modus `seriell` und Port eintragen, Drucker-Backend wählen,
    **Testmodus ausschalten** (sonst können Werte frei eingegeben werden).
-3. Im Hauptfenster Darreichungsform, Nennfüllmenge und Stichprobenumfang
-   wählen, **Start** drücken, wiegen. Bei Erreichen des Stichprobenumfangs
-   wird automatisch ausgewertet und gedruckt; „Ende“ beendet früher.
+3. In den Einstellungen die **Arzneiform** wählen (im Hauptfenster wird sie
+   nur angezeigt). Dort Nennfüllmenge und Stichprobenumfang prüfen, **Start**
+   drücken, wiegen. Bei Erreichen des Stichprobenumfangs wird automatisch
+   ausgewertet, gedruckt und die Eingabemaske zurückgesetzt – **Start** ist
+   sofort wieder möglich. „Ende“ beendet früher.
 
 Alle Einstellungen liegen in `config.json` (wird beim ersten Speichern
 angelegt und ist von Git ausgeschlossen).
@@ -205,6 +213,7 @@ chart.py             Diagramme und Live-Vorschau (matplotlib)
 printer.py           Druck-Backends (win32raw, windows_text, cups, file, network)
 storage.py           SQLite-Speicherung, CSV-Export
 config.py            Einstellungen, Tabellen, Passwort-Hash
+config_schreiber.py  Schreib-Helfer für config.json im Schüler-Konto (Linux, per sudo)
 update.sh/.bat       Update von GitHub (git pull + Pakete)
 schueler_einrichten.sh   Schüler-Konto ohne Passwort, ohne Internet (Linux)
 usb_regeln_einrichten.sh Feste USB-Namen für Waage und Drucker (Linux)
