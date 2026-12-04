@@ -722,7 +722,10 @@ class MainWindow(QMainWindow):
                 name=name,
             )
         except Exception as e:
-            fehler.append(f"Die Stichprobe konnte nicht gespeichert werden:\n{e}")
+            fehler.append(
+                f"Die Stichprobe konnte nicht gespeichert werden:\n{e}\n"
+                f"(Datenbank: {datenbank_pfad_aufloesen(self.config.datenbank_pfad)})"
+            )
 
         if fehler:
             QMessageBox.warning(
