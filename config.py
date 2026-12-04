@@ -210,11 +210,25 @@ class AppConfig:
     datenbank_pfad: str = "fuellmengenkontrolle.db"
 
 
+# Datenordner, den schueler_einrichten.sh anlegt (Linux, Schüler-Konto)
+SCHUELER_DATENORDNER = "/var/lib/fuellmengenkontrolle"
+
+
 def daten_ordner() -> str:
-    """Ordner für veränderliche Daten (Datenbank). Standard: der Programmordner.
-    Über die Umgebungsvariable FUELLMENGEN_DATEN kann er umgelenkt werden,
-    z.B. wenn der Programmordner schreibgeschützt ist (Schüler-Konto)."""
-    return os.environ.get("FUELLMENGEN_DATEN") or os.path.dirname(os.path.abspath(__file__))
+    """Ordner für veränderliche Daten (Datenbank).
+
+    Reihenfolge: 1. Umgebungsvariable FUELLMENGEN_DATEN, 2. der Programmordner,
+    falls er beschreibbar ist, 3. sonst (Schüler-Konto mit schreibgeschütztem
+    Programmordner) der Datenordner des Einrichtungsskripts, wenn es ihn gibt.
+    Punkt 3 fängt Starter ab, die ohne FUELLMENGEN_DATEN gestartet werden
+    (z.B. eine selbst angelegte Desktop-Verknüpfung oder ein alter
+    Autostart-Eintrag)."""
+    if os.environ.get("FUELLMENGEN_DATEN"):
+        return os.environ["FUELLMENGEN_DATEN"]
+    programmordner = os.path.dirname(os.path.abspath(__file__))
+    if not os.access(programmordner, os.W_OK) and os.path.isdir(SCHUELER_DATENORDNER):
+        return SCHUELER_DATENORDNER
+    return programmordner
 
 
 def datenbank_pfad_aufloesen(pfad: str) -> str:
