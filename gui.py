@@ -33,7 +33,7 @@ from config import (
 from balance import BalanceReader, BalanceConfig, ManualBalance
 from calculations import compute_stats
 from acceptance_value import compute_acceptance_value
-from receipt import build_receipt_text, build_receipt_text_av
+from receipt import build_receipt_text
 from printer import print_receipt, PrinterConfig
 from storage import save_sample
 from chart import show_mass_variation_chart, show_acceptance_value_chart, LivePreviewWidget
@@ -45,7 +45,7 @@ METHODEN = [
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, config: AppConfig, parent=None, arzneiform_gesperrt: bool = False):
+    def __init__(self, config: AppConfig, parent=None, messung_laeuft: bool = False):
         super().__init__(parent)
         self.setWindowTitle("Einstellungen")
         self.config = config
@@ -87,11 +87,30 @@ class SettingsDialog(QDialog):
         self.arzneiform_combo = QComboBox()
         self.arzneiform_combo.addItems(DARREICHUNGSFORMEN + ["Benutzerdefiniert"])
         self.arzneiform_combo.setCurrentText(config.arzneiform)
-        if arzneiform_gesperrt:
-            # Während einer laufenden Messung darf die Arzneiform nicht wechseln.
-            self.arzneiform_combo.setEnabled(False)
-            self.arzneiform_combo.setToolTip("Nur änderbar, solange keine Messung läuft.")
         form.addRow("Arzneiform (= ID):", self.arzneiform_combo)
+
+        self.nennfuellm_spin = QDoubleSpinBox()
+        self.nennfuellm_spin.setDecimals(3)
+        self.nennfuellm_spin.setRange(0.001, 100.0)
+        self.nennfuellm_spin.setSuffix(" g")
+        self.nennfuellm_spin.setValue(config.nennfuellm_g)
+        self.nennfuellm_spin.setToolTip(
+            "Gilt für Arzneiformen ohne Tabellenwert (Zäpfchen, Tabletten, Pulver, "
+            "Benutzerdefiniert). Für Kapseln gelten die Kapsel-Nennfüllmengen weiter unten."
+        )
+        form.addRow("Nennfüllmenge (Zäpfchen, Tabletten, Pulver, ...):", self.nennfuellm_spin)
+
+        self.methode_combo = QComboBox()
+        self.methode_combo.addItems(METHODEN)
+        self.methode_combo.setCurrentText(config.auswertungsmethode)
+        self.methode_combo.setToolTip("Bestimmt nur die grafische Darstellung; auf dem Bon stehen beide Verfahren.")
+        form.addRow("Kontrollverfahren (Grafik):", self.methode_combo)
+
+        if messung_laeuft:
+            # Während einer laufenden Messung dürfen diese Angaben nicht wechseln.
+            for feld in (self.arzneiform_combo, self.nennfuellm_spin, self.methode_combo):
+                feld.setEnabled(False)
+                feld.setToolTip("Nur änderbar, solange keine Messung läuft.")
 
         self.umfang_spin = QSpinBox()
         self.umfang_spin.setRange(2, 100)
@@ -208,6 +227,8 @@ class SettingsDialog(QDialog):
         if self.neues_passwort_edit.text():
             c.einstellungen_passwort_hash = hash_passwort(self.neues_passwort_edit.text())
         c.arzneiform = self.arzneiform_combo.currentText()
+        c.nennfuellm_g = self.nennfuellm_spin.value()
+        c.auswertungsmethode = self.methode_combo.currentText()
         c.stichprobenumfang = self.umfang_spin.value()
         c.test_modus = self.test_modus_check.isChecked()
         c.waage_modus = self.waage_modus_combo.currentText()
@@ -272,9 +293,11 @@ class MainWindow(QMainWindow):
         self.name_edit.setPlaceholderText("frei wählbar, z.B. Übungsgruppe/Datum")
         form.addRow("Name:", self.name_edit)
 
+        # Nr. zählt automatisch hoch und ist nicht von Hand änderbar.
         self.nr_spin = QSpinBox()
         self.nr_spin.setRange(1, 999999)
         self.nr_spin.setValue(self.laufende_nr)
+        self.nr_spin.setEnabled(False)
         form.addRow("Nr.:", self.nr_spin)
 
         self.nennfuellm_spin = QDoubleSpinBox()
@@ -282,6 +305,7 @@ class MainWindow(QMainWindow):
         self.nennfuellm_spin.setRange(0.001, 100.0)
         self.nennfuellm_spin.setSuffix(" g")
         self.nennfuellm_spin.setValue(self.config.nennfuellm_g)
+        self.nennfuellm_spin.setEnabled(False)  # kommt aus den Einstellungen
         form.addRow("Nennfüllmenge:", self.nennfuellm_spin)
 
         self.tara_spin = QDoubleSpinBox()
@@ -297,9 +321,9 @@ class MainWindow(QMainWindow):
         self.umfang_spin.valueChanged.connect(self._on_umfang_changed)
         form.addRow("Stichprobenumfang:", self.umfang_spin)
 
-        self.methode_combo = QComboBox()
-        self.methode_combo.addItems(METHODEN)
-        form.addRow("Auswertungsmethode:", self.methode_combo)
+        self.methode_label = QLabel(self.config.auswertungsmethode)
+        self.methode_label.setWordWrap(True)
+        form.addRow("Kontrollverfahren (Grafik):", self.methode_label)
 
         layout.addWidget(stammdaten_box)
         self._on_darreichungsform_changed(self.config.arzneiform)
@@ -392,7 +416,7 @@ class MainWindow(QMainWindow):
         return t1, t1 * 2
 
     def _refresh_live_preview(self):
-        ist_av = self.methode_combo.currentText() == METHODEN[1]
+        ist_av = self.config.auswertungsmethode == METHODEN[1]
         t1, t2 = self._aktuelle_toleranzen()
         self.live_preview.update_preview(
             self.net_values,
@@ -407,8 +431,7 @@ class MainWindow(QMainWindow):
         die Werteerfassung (manuell und automatisch)."""
         self.laufend = laufend
         for feld in (
-            self.name_edit, self.nr_spin, self.nennfuellm_spin,
-            self.umfang_spin, self.methode_combo,
+            self.name_edit, self.umfang_spin,
         ):
             feld.setEnabled(not laufend)
         if laufend:
@@ -446,6 +469,7 @@ class MainWindow(QMainWindow):
 
     def _on_darreichungsform_changed(self, text: str):
         self.arzneiform_label.setText(text)
+        self.methode_label.setText(self.config.auswertungsmethode)
         if text == "Benutzerdefiniert":
             self.tara_spin.setEnabled(True)
         else:
@@ -453,8 +477,10 @@ class MainWindow(QMainWindow):
             self.tara_spin.setValue(tara_fuer_darreichungsform(self.config, text))
 
         default_nennfuellm = nennfuellmenge_fuer_darreichungsform(self.config, text)
-        if default_nennfuellm is not None:
-            self.nennfuellm_spin.setValue(default_nennfuellm)
+        # Kapseln: Tabellenwert; alle anderen Arzneiformen: Wert aus den Einstellungen
+        self.nennfuellm_spin.setValue(
+            default_nennfuellm if default_nennfuellm is not None else self.config.nennfuellm_g
+        )
 
     def _on_umfang_changed(self, value: int):
         self.progress_label.setText(f"{len(self.net_values)} / {value} Werte erfasst")
@@ -628,52 +654,43 @@ class MainWindow(QMainWindow):
         # wenn beim Drucken, Anzeigen oder Speichern etwas schiefgeht.
         werte = list(self.net_values)
         proben_id = self.config.arzneiform  # Arzneiform dient als ID
-        methode = self.methode_combo.currentText()
-        ist_akzeptanzwert = methode == METHODEN[1]
+        gewuenscht_av = self.config.auswertungsmethode == METHODEN[1]
         nr = self.nr_spin.value()
         nennfuellm = self.nennfuellm_spin.value()
         tara = self.tara_spin.value()
         name = self.name_edit.text()
         t1, t2 = self._aktuelle_toleranzen()
 
+        # Der Bon enthält immer BEIDE Prüfverfahren (Massenabweichung und
+        # Akzeptanzwert). Das eingestellte Kontrollverfahren bestimmt nur,
+        # welche grafische Darstellung gezeigt (und in der Datenbank als
+        # Verfahren vermerkt) wird.
         try:
-            if ist_akzeptanzwert:
-                result = compute_acceptance_value(werte, nennfuellm)
-                text = build_receipt_text_av(
-                    kopfzeile=self.config.schulname,
-                    proben_id=proben_id,
-                    nr=nr,
-                    nennfuellm_g=nennfuellm,
-                    tara_g=tara,
-                    net_values=werte,
-                    result=result,
-                    width=self.config.bon_zeichen_breite,
-                )
-            else:
-                result = compute_stats(werte, nennfuellm, t1_pct=t1, t2_pct=t2)
-                # Zusätzlich die Akzeptanzwert-Analyse berechnen, um sie auf
-                # denselben Bon zu drucken (ersetzt die entfernten
-                # redundanten Prozent-Grenzen bei den T-Werten). Schlägt das
-                # aus irgendeinem Grund fehl, wird der Bon trotzdem ohne
-                # diesen Zusatzblock gedruckt.
-                try:
-                    av_result = compute_acceptance_value(werte, nennfuellm)
-                except Exception:
-                    av_result = None
-                text = build_receipt_text(
-                    kopfzeile=self.config.schulname,
-                    proben_id=proben_id,
-                    nr=nr,
-                    nennfuellm_g=nennfuellm,
-                    tara_g=tara,
-                    net_values=werte,
-                    stats=result,
-                    width=self.config.bon_zeichen_breite,
-                    av_result=av_result,
-                )
+            stats = compute_stats(werte, nennfuellm, t1_pct=t1, t2_pct=t2)
+            # Schlägt die Akzeptanzwert-Berechnung fehl, wird der Bon trotzdem
+            # ohne diesen Block gedruckt und die Grafik zeigt die Massenabweichung.
+            try:
+                av_result = compute_acceptance_value(werte, nennfuellm)
+            except Exception:
+                av_result = None
+            text = build_receipt_text(
+                kopfzeile=self.config.schulname,
+                proben_id=proben_id,
+                nr=nr,
+                nennfuellm_g=nennfuellm,
+                tara_g=tara,
+                net_values=werte,
+                stats=stats,
+                width=self.config.bon_zeichen_breite,
+                av_result=av_result,
+            )
         except Exception as e:
             QMessageBox.critical(self, "Fehler bei der Berechnung", str(e))
             return
+
+        ist_akzeptanzwert = gewuenscht_av and av_result is not None
+        result = av_result if ist_akzeptanzwert else stats
+        methode = METHODEN[1] if ist_akzeptanzwert else METHODEN[0]
 
         # Ab hier gibt es kein Zurück: Maske zurücksetzen, Nr. hochzählen,
         # Start sofort wieder möglich. Danach laufen Drucken, Diagramm und
@@ -814,7 +831,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Falsches Passwort", "Das eingegebene Passwort ist nicht korrekt.")
                 return
 
-        dlg = SettingsDialog(self.config, self, arzneiform_gesperrt=self.laufend)
+        dlg = SettingsDialog(self.config, self, messung_laeuft=self.laufend)
         if dlg.exec() == QDialog.Accepted:
             self.config = dlg.result_config()
             self._speichere_config(passwort)
