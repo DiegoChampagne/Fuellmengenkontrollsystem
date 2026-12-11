@@ -170,6 +170,9 @@ class AppConfig:
     # Arzneiform der Stichprobe (zugleich die ID auf dem Bon). Wird nur in den
     # Einstellungen gewählt; im Hauptfenster wird sie angezeigt.
     arzneiform: str = "Kapsel Größe 1"
+    # Kontrollverfahren: bestimmt nur die grafische Darstellung (auf dem Bon
+    # stehen immer beide Verfahren). Zulässige Werte siehe gui.METHODEN.
+    auswertungsmethode: str = "Massenabweichung (Ph. Eur. 2.9.5)"
     stichprobenumfang: int = 30
     nennfuellm_g: float = 0.300
     toleranz_t1_prozent: float = 10.0

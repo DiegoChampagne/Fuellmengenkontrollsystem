@@ -133,11 +133,15 @@ mit der Gerätedatei `/dev/bondrucker` ein.
    Passwort festgelegt (gespeichert wird nur ein Hash in `config.json`).
 2. Waagen-Modus `seriell` und Port eintragen, Drucker-Backend wählen,
    **Testmodus ausschalten** (sonst können Werte frei eingegeben werden).
-3. In den Einstellungen die **Arzneiform** wählen (im Hauptfenster wird sie
-   nur angezeigt). Dort Nennfüllmenge und Stichprobenumfang prüfen, **Start**
-   drücken, wiegen. Bei Erreichen des Stichprobenumfangs wird automatisch
-   ausgewertet, gedruckt und die Eingabemaske zurückgesetzt – **Start** ist
-   sofort wieder möglich. „Ende“ beendet früher.
+3. In den Einstellungen **Arzneiform**, **Nennfüllmenge** (für Zäpfchen,
+   Tabletten, Pulver; bei Kapseln gilt die Kapselgrößen-Tabelle) und das
+   **Kontrollverfahren** wählen. Im Hauptfenster werden diese Angaben und die
+   laufende Nr. nur angezeigt und sind gesperrt. Das Kontrollverfahren
+   bestimmt nur die grafische Darstellung; auf dem Bon stehen immer beide
+   Verfahren (Massenabweichung und Akzeptanzwert).
+4. **Start** drücken, wiegen. Bei Erreichen des Stichprobenumfangs wird
+   automatisch ausgewertet, gedruckt und die Eingabemaske zurückgesetzt –
+   **Start** ist sofort wieder möglich. „Ende“ beendet früher.
 
 Alle Einstellungen liegen in `config.json` (wird beim ersten Speichern
 angelegt und ist von Git ausgeschlossen).
